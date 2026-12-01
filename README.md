@@ -6,9 +6,9 @@ Copiloto de Estrategia y Gestión de Personas para una empresa productora de ali
 
 ## Pre-entrega 4: Integraciones reales (CRM, correo y canal del equipo)
 
-**Archivo:** [`checkpoint4_jose_ortiz_de_zevallos.json`](checkpoint4_jose_ortiz_de_zevallos.json), workflow exportado de n8n. Parte del Manager de la pre-entrega 3 y le suma una entrada por correo y tres herramientas conectadas por OAuth2: HubSpot (CRM), Gmail (correo) y Slack (canal del equipo).
+**Archivo:** [`checkpoint4_jose_ortiz_de_zevallos.json`](checkpoint4_jose_ortiz_de_zevallos.json), workflow para importar en n8n (mismos nodos y conexiones que el workflow probado, con marcadores en lugar de identificadores). Parte del Manager de la pre-entrega 3 y le suma una entrada por correo y tres herramientas conectadas por OAuth2: HubSpot (CRM), Gmail (correo) y Slack (canal del equipo).
 
-**Credenciales activas en n8n:**
+**Credenciales en n8n** (composición de dos capturas de la misma lista; se omitieron las filas de otras credenciales):
 
 ![Credenciales OAuth2 de Gmail, Slack y HubSpot en n8n](img/conexiones_oauth_n8n_m4.png)
 
@@ -27,12 +27,12 @@ Ahora los líderes también pueden reportar su avance por correo. El Copiloto lo
 
 - **① Filtro anti respuestas automáticas:** IF inmediatamente después del trigger. Descarta asuntos como *Auto-reply*, *Out of office*, *Respuesta automática*, *Undeliverable* o *Delivery Status Notification*, remitentes `no-reply@`, `noreply@` o `mailer-daemon@`, y correos con las cabeceras `Auto-Submitted` o `Precedence: bulk`. También ignora los logs del propio Copiloto (asunto `[M…]`), así no se responde a sí mismo.
 - **Limpieza del correo entrante:** antes de pasar el texto al agente se corta la parte citada del hilo ("El … escribió:", líneas con `>`) y se limita el largo, para no gastar tokens en historial repetido.
-- **④ Validación del payload:** un Set arma solo los campos que usan las integraciones (`email`, `nombre`, `asunto`, `texto`, `respuesta`, `estado`) y calcula `email_valido` (formato de correo y respuesta no vacía). Si falla, el ítem se descarta antes de llamar a HubSpot o Gmail, lo que evita errores 400.
-- **② Look up antes de Create:** HubSpot busca el contacto por email. Si existe, solo se actualiza la nota con el último check-in; si no, se crea con el cargo "Líder de Personas (por validar)". Así no hay duplicados ni errores 409.
-- **③ Human in the loop:** la salida en Gmail es solo **Create Draft**, en el mismo hilo del correo recibido. El Copiloto nunca envía: una persona revisa y aprueba el borrador.
+- **④ Validación del payload:** un Set arma solo los campos que usan las integraciones (`email`, `nombre`, `asunto`, `texto`, `respuesta`, `estado`) y calcula `email_valido` (formato de correo y respuesta no vacía). Si falla, el ítem se descarta antes de HubSpot, el borrador y Slack, lo que evita errores 400. Limitación conocida: la validación está al final, así que un correo sin remitente válido igual pasa por el agente, deja una fila en la memoria y genera el correo de log.
+- **② Look up antes de Create:** HubSpot busca el contacto por email. Si existe, solo se actualiza la nota con el último check-in; si no, se crea con el cargo "Líder de Personas (por validar)". El nodo de HubSpot de n8n escribe contactos con *upsert* por email, así que ambas ramas usan esa operación: el Look up decide qué campos se escriben y el upsert evita duplicados y errores 409.
+- **③ Human in the loop:** la respuesta al líder es solo **Create Draft**, configurada para el mismo hilo del correo recibido. El Copiloto nunca le envía la respuesta: una persona revisa y aprueba el borrador. El único correo que se envía solo es el log de trazabilidad, dirigido a la dirección de observabilidad.
 - **Slack liviano:** un Set deja un único campo de texto (líder, asunto, resultado y un resumen de máximo 280 caracteres) antes del nodo de Slack: sin adjuntos ni payloads pesados. Si el KR queda en rojo o pasa a revisión humana, el mensaje parte con `*ALERTA*`. Si Slack falla, el flujo no se corta.
 
-**Permisos mínimos (mínimo privilegio):** son los scopes que necesita el flujo; al crear las credenciales no conviene dar más.
+**Permisos mínimos (mínimo privilegio):** son los scopes que el diseño necesita. La tabla es la configuración recomendada: no se auditó qué scopes tienen otorgados las credenciales usadas en la prueba.
 
 | Herramienta | Credencial n8n | Scopes que usa el flujo |
 |---|---|---|
@@ -40,7 +40,7 @@ Ahora los líderes también pueden reportar su avance por correo. El Copiloto lo
 | Gmail | Gmail OAuth2 API | `gmail.readonly` (leer el correo entrante), `gmail.compose` (crear borradores y enviar el log de trazabilidad) |
 | Slack | Slack OAuth2 API | `chat:write`, `channels:read` |
 
-**Prueba de regresión manual (n8n, nodo por nodo):** en los casos de correo, el disparador de Gmail se alimentó con un correo de ejemplo fijado (*pin data*); el resto de los nodos corrió contra HubSpot, Gmail y Slack reales con líderes ficticios (`@example.com`).
+**Prueba de regresión (n8n, flujo completo por caso):** en los casos de correo, el disparador de Gmail se alimentó con un correo de ejemplo fijado (*pin data*); el resto de los nodos corrió contra HubSpot, Gmail y Slack reales con líderes ficticios (`@example.com`). **No probado todavía:** la lectura de un correo real por el Gmail Trigger y el borrador dentro del hilo original (los correos de ejemplo no tenían `threadId`). Del filtro ① se probó el caso "Auto-reply"; las demás condiciones no se ejecutaron una por una. En el caso del líder nuevo, el agente registró "planteles" en el KR de rotación de plantas y lo avisó como supuesto: es una mejora pendiente de la inferencia de KR.
 
 | Caso | Resultado |
 |---|---|
@@ -48,7 +48,7 @@ Ahora los líderes también pueden reportar su avance por correo. El Copiloto lo
 | Check-in por chat | Recorre la memoria y el Router como en la pre-entrega 3 y responde en el chat |
 | Correo de un líder que ya está en el CRM | Look up lo encuentra → actualiza la nota → borrador en Gmail → aviso en Slack |
 | Correo de un líder nuevo con un KR en rojo | Look up no lo encuentra → lo crea con cargo "por validar" → borrador → aviso en Slack con `*ALERTA*` |
-| Correo sin remitente válido | `email_valido = false` → se descarta antes de HubSpot y Gmail |
+| Correo sin remitente válido | `email_valido = false` → se descarta antes de HubSpot, el borrador y Slack (la memoria y el correo de log sí se escriben) |
 
 **Para importarlo:** además de lo indicado en la pre-entrega 3, asignar las credenciales de Gmail (trigger, borrador y log), HubSpot (los tres nodos del CRM) y Slack, y en el nodo de Slack elegir el canal del equipo (por defecto `copiloto-personas`). El Gmail Trigger revisa cada minuto los correos no leídos de la bandeja de entrada con "check-in", "checkin" o "avance" en el asunto.
 
