@@ -6,11 +6,17 @@ Copiloto de Estrategia y Gestión de Personas para una empresa productora de ali
 
 ## Pre-entrega 4: Integraciones reales (CRM, correo y canal del equipo)
 
-**Archivo:** [`checkpoint4_jose_ortiz_de_zevallos.json`](checkpoint4_jose_ortiz_de_zevallos.json), workflow para importar en n8n (mismos nodos y conexiones que el workflow probado, con marcadores en lugar de identificadores). Parte del Manager de la pre-entrega 3 y le suma una entrada por correo y tres herramientas conectadas por OAuth2: HubSpot (CRM), Gmail (correo) y Slack (canal del equipo).
+**Archivo:** [`checkpoint4_jose_ortiz_de_zevallos.json`](checkpoint4_jose_ortiz_de_zevallos.json), workflow exportado desde n8n (Workflow > Export JSON), con marcadores en lugar de identificadores y credenciales. Se importó en un workflow nuevo de n8n sin errores: 56 nodos, con parámetros y conexiones iguales al original. Después de esa prueba solo cambió la credencial asignada a los tres nodos de Gmail. Parte del Manager de la pre-entrega 3 y le suma una entrada por correo y tres herramientas conectadas por OAuth2: HubSpot (CRM), Gmail (correo) y Slack (canal del equipo).
 
-**Credenciales en n8n** (composición de dos capturas de la misma lista; se omitieron las filas de otras credenciales):
+**Sección Credentials de n8n, con las tres conexiones del proyecto** (casilla de correo: «Gmail account 2», la casilla que recibe los check-ins · canal del equipo: «Slack account» · CRM: «HubSpot account»). La otra fila de Gmail es una conexión de otros workflows y no la usa este:
 
-![Credenciales OAuth2 de Gmail, Slack y HubSpot en n8n](img/conexiones_oauth_n8n_m4.png)
+![Lista de credenciales de n8n con Gmail, Slack y HubSpot por OAuth2](img/m4_conexiones_lista.png)
+
+Semáforo en verde de cada conexión (en Slack se tapó el ID de usuario):
+
+![HubSpot OAuth2 conectado](img/m4_conexion_hubspot.png)
+![Gmail OAuth2 conectado](img/m4_conexion_gmail.png)
+![Slack OAuth2 conectado](img/m4_conexion_slack.png)
 
 Ahora los líderes también pueden reportar su avance por correo. El Copiloto lo procesa igual que un mensaje de chat, deja el contacto al día en el CRM, prepara la respuesta como borrador para que una persona la revise y avisa al canal del equipo.
 
@@ -32,25 +38,29 @@ Ahora los líderes también pueden reportar su avance por correo. El Copiloto lo
 - **③ Human in the loop:** la respuesta al líder es solo **Create Draft**, configurada para el mismo hilo del correo recibido. El Copiloto nunca le envía la respuesta: una persona revisa y aprueba el borrador. El único correo que se envía solo es el log de trazabilidad, dirigido a la dirección de observabilidad.
 - **Slack liviano:** un Set deja un único campo de texto (líder, asunto, resultado y un resumen de máximo 280 caracteres) antes del nodo de Slack: sin adjuntos ni payloads pesados. Si el KR queda en rojo o pasa a revisión humana, el mensaje parte con `*ALERTA*`. Si Slack falla, el flujo no se corta.
 
-**Permisos mínimos (mínimo privilegio):** son los scopes que el diseño necesita. La tabla es la configuración recomendada: no se auditó qué scopes tienen otorgados las credenciales usadas en la prueba.
+**Mínimo privilegio:** cada nodo usa solo la operación y los campos que necesita.
 
-| Herramienta | Credencial n8n | Scopes que usa el flujo |
-|---|---|---|
-| HubSpot | HubSpot OAuth2 API | `crm.objects.contacts.read`, `crm.objects.contacts.write` |
-| Gmail | Gmail OAuth2 API | `gmail.readonly` (leer el correo entrante), `gmail.compose` (crear borradores y enviar el log de trazabilidad) |
-| Slack | Slack OAuth2 API | `chat:write`, `channels:read` |
+| Herramienta | Lectura | Escritura | Lo que el flujo no hace |
+|---|---|---|---|
+| HubSpot | Busca 1 contacto por email y trae 5 propiedades (`email`, `firstname`, `lastname`, `jobtitle`, `company`) | *Upsert* de ese contacto: la nota si existe; nombre, cargo y nota si es nuevo | No borra, no lista, no toca empresas ni negocios |
+| Gmail | No leídos de la bandeja de entrada con asunto de check-in o avance, sin adjuntos | Borrador de respuesta; envío solo del log a la dirección de observabilidad | No responde ni reenvía, no borra, no cambia etiquetas |
+| Slack | No lee mensajes | Publica un texto en un único canal | No sube archivos ni escribe a personas |
 
-**Prueba de regresión (n8n, flujo completo por caso):** en los casos de correo, el disparador de Gmail se alimentó con un correo de ejemplo fijado (*pin data*); el resto de los nodos corrió contra HubSpot, Gmail y Slack reales con líderes ficticios (`@example.com`). **No probado todavía:** la lectura de un correo real por el Gmail Trigger y el borrador dentro del hilo original (los correos de ejemplo no tenían `threadId`). Del filtro ① se probó el caso "Auto-reply"; las demás condiciones no se ejecutaron una por una. En el caso del líder nuevo, el agente registró "planteles" en el KR de rotación de plantas y lo avisó como supuesto: es una mejora pendiente de la inferencia de KR.
+Las tres credenciales usan **Managed OAuth2** de n8n Cloud, donde n8n define los scopes y no se pueden recortar desde la credencial. Para acotarlos también en ese nivel hay que usar *Custom OAuth2* con una app propia. Scopes mínimos que pediría este flujo: HubSpot `crm.objects.contacts.read` y `crm.objects.contacts.write`; Gmail `gmail.readonly` y `gmail.compose`; Slack `chat:write` y `channels:read`.
+
+**Prueba de regresión (n8n, flujo completo por caso):** en los casos de correo, el disparador de Gmail se alimentó con un correo de ejemplo fijado (*pin data*); el resto de los nodos corrió contra HubSpot, Gmail y Slack reales con líderes ficticios (`@example.com`). **Prueba con correo real (ejecución 147):** se envió un correo a la casilla del curso y el Gmail Trigger lo leyó desde la bandeja de entrada. Pasó el filtro ①, el agente respondió la consulta del KR3.2 (en verde), el Look up encontró al remitente y actualizó su nota, el borrador quedó en el mismo hilo del correo recibido y salió el aviso a Slack. En el caso del líder nuevo, el agente registró "planteles" en el KR de rotación de plantas y lo avisó como supuesto: es una mejora pendiente de la inferencia de KR.
 
 | Caso | Resultado |
 |---|---|
 | Respuesta automática ("Auto-reply") | Se corta en ①; no llega al agente ni a las integraciones |
+| Otras 12 variantes de ①: *Out of office*, *Automatic reply*, *Respuesta automática*, *Fuera de la oficina*, *Undeliverable*, *Delivery Status Notification*, `no-reply@`, `noreply@`, `mailer-daemon@`, cabeceras `Auto-Submitted` y `Precedence`, y logs propios `[M…]` | Las 12 se cortan en ①; ninguna llega al agente |
+| Correo de un líder que pide cambiar una meta, con un hilo real de Gmail | Revisión humana, sin Worker → Look up lo encuentra → borrador en el mismo hilo (`threadId` idéntico) → Slack con `*ALERTA*` |
 | Check-in por chat | Recorre la memoria y el Router como en la pre-entrega 3 y responde en el chat |
 | Correo de un líder que ya está en el CRM | Look up lo encuentra → actualiza la nota → borrador en Gmail → aviso en Slack |
 | Correo de un líder nuevo con un KR en rojo | Look up no lo encuentra → lo crea con cargo "por validar" → borrador → aviso en Slack con `*ALERTA*` |
 | Correo sin remitente válido | `email_valido = false` → se descarta antes de HubSpot, el borrador y Slack (la memoria y el correo de log sí se escriben) |
 
-**Para importarlo:** además de lo indicado en la pre-entrega 3, asignar las credenciales de Gmail (trigger, borrador y log), HubSpot (los tres nodos del CRM) y Slack, y en el nodo de Slack elegir el canal del equipo (por defecto `copiloto-personas`). El Gmail Trigger revisa cada minuto los correos no leídos de la bandeja de entrada con "check-in", "checkin" o "avance" en el asunto.
+**Para importarlo:** además de lo indicado en la pre-entrega 3, reasignar las credenciales (el archivo trae el tipo y un marcador en lugar del ID): Gmail (trigger, borrador y log), HubSpot (los tres nodos del CRM) y Slack, y en el nodo de Slack elegir el canal del equipo (por defecto `copiloto-personas`). El Gmail Trigger revisa cada minuto los correos no leídos de la bandeja de entrada con "check-in", "checkin" o "avance" en el asunto.
 
 ## Pre-entrega 3: Memoria persistente y resumen automático
 
