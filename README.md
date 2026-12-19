@@ -6,7 +6,7 @@ Copiloto de Estrategia y Gestión de Personas para una empresa productora de ali
 
 ## Proyecto final: sistema agéntico publicado y auditado
 
-**Archivos:** carpeta [`proyecto_final_n8n`](proyecto_final_n8n), con siete workflows de n8n y marcadores en lugar de identificadores y credenciales. El informe (DMSA) se entregó en PDF en la plataforma del curso, igual que las pre-entregas 5 a 10.
+**Archivos:** carpeta [`proyecto_final_n8n`](proyecto_final_n8n), con siete workflows de n8n y marcadores en lugar de identificadores y credenciales. El informe (DMSA) y los de las pre-entregas 5 a 10 se entregan en PDF en la plataforma del curso.
 
 Un líder envía una frase: un avance, una duda o una consulta. El sistema confirma la recepción al instante, prepara la respuesta con su fuente y un Juez independiente la revisa. Solo entonces registra, actualiza el CRM y responde por correo. Los temas sensibles y las fallas pasan a una persona.
 
@@ -53,6 +53,53 @@ Un líder envía una frase: un avance, una duda o una consulta. El sistema confi
 2. Reemplazar los marcadores `ID_WORKFLOW_…` por los IDs que asigne n8n, incluido el *Error Workflow* del Manager.
 3. Reemplazar `ID_PLANILLA_PLAN`, `ID_BASE_AIRTABLE`, `ID_TABLA_SOLICITUDES`, `ID_TABLA_BITACORA`, `ID_TABLA_MEMORIA`, `ID_INDICE_MANUAL`, `ID_CANAL_SLACK` y `CORREO_DE_PRUEBA`.
 4. Asignar las credenciales: OpenRouter, Airtable, Google Sheets, LlamaCloud (Header Auth), HubSpot, Slack, Gmail y una clave propia (Header Auth) para el webhook.
+
+## Pre-entrega 8: Control de calidad con AI-as-a-Judge
+
+**Archivos (exportados de n8n, con marcadores):**
+- [`checkpoint8_supervisado_jose_ortiz_de_zevallos.json`](checkpoint8_supervisado_jose_ortiz_de_zevallos.json): Copiloto supervisado, con las tres rutas de salida.
+- [`checkpoint8_juez_jose_ortiz_de_zevallos.json`](checkpoint8_juez_jose_ortiz_de_zevallos.json): sub-workflow Juez.
+
+```
+[Webhook] → [Contexto de Airtable] → [Agente: plan OKR + manual] → [Juez: JSON forzado] → [Aplicar umbrales] → [Switch]
+   ├─ APROBADO → Gmail
+   ├─ CORREGIR → vuelve al agente con la crítica (máx. 3 intentos)
+   └─ ESCALAR  → Slack con Aprobar/Rechazar; sin respuesta en 30 min, no sale
+```
+
+- **Juez:** Claude Sonnet 5.5 con temperatura 0, de otra familia que el agente. Devuelve `{exactitud_factual, estado_veredicto, categoria_error, critica}` con un esquema fijo.
+- **Umbrales:** los aplica el código, no el modelo. Solo sale una respuesta aprobada con 4 o 5.
+- **Comparación de modelos:** mismas 5 consultas y mismo Juez. Es una muestra chica: sirve para elegir modelo, no para prometer un nivel de exactitud.
+
+| Modelo del agente | Respuestas correctas | USD por 1.000 consultas, con el Juez |
+|---|---|---|
+| GPT-5.6 Terra | 5 de 5 | 20,94 |
+| GPT-5.6 Luna | 5 de 5 | 14,54 (31% menos; 86% menos solo en el agente) |
+
+- **Rutas probadas:** corrección de una cifra alterada a propósito, límite de 3 intentos y pedido sensible.
+- **Debilidad detectada:** con una herramienta caída, el Juez aprobó 1 de 4 respuestas. Por eso el proyecto final escala las fallas técnicas con una regla fija, antes de mirar el veredicto.
+
+**Para importarlos:** importar primero el Juez, copiar su ID en `ID_DEL_SUBWORKFLOW_JUEZ`, reemplazar los demás marcadores y asignar las credenciales de OpenRouter, Airtable, Google Sheets, Gmail y Slack, más la clave de LlamaCloud para el manual.
+
+## Pre-entrega 6: Copiloto de voz
+
+**Archivo:** [`checkpoint6_jose_ortiz_de_zevallos.json`](checkpoint6_jose_ortiz_de_zevallos.json), exportado de n8n, con marcadores.
+
+Un líder manda una nota de voz por Telegram y recibe la respuesta en audio. Por voz solo se responden consultas; los avances se registran por escrito.
+
+```
+[Telegram Trigger] → [Descargar nota de voz] → [Preparar audio] → [Whisper] → [IF ¿transcripción válida?]
+   ├─ sí → [Agente: plan OKR + manual] → [ElevenLabs] → [Telegram: audio]
+   └─ no → pide reenviar el audio
+```
+
+- **Transcripción:** Whisper (`whisper-large-v3-turbo`) de Groq, en español.
+- **Respuesta:** máximo 200 caracteres, sin enlaces, viñetas ni emojis; voz Eleven Multilingual v2.
+- **Respaldo:** si falla la voz, la respuesta llega en texto; si falla el agente, se avisa al líder.
+- **Privacidad:** el workflow no guarda ejecuciones ni audio. La memoria conserva solo el texto de los últimos 4 intercambios.
+- **Prueba:** una consulta completa de voz a voz, un mensaje sin audio y un error de la API de transcripción, en modo de prueba.
+
+**Para importarlo:** instalar el nodo verificado de ElevenLabs, crear un bot con BotFather, reemplazar `ID_DE_TU_PLANILLA_OKR` e `ID_DEL_SUBWORKFLOW_BUSCAR_MANUAL` (la búsqueda en el manual no está en este repositorio como workflow aparte; `pf_3_especialista_normas.json` muestra cómo se hace) y asignar las credenciales de Telegram, Groq (Header Auth), OpenRouter, Google Sheets y ElevenLabs.
 
 ## Pre-entrega 4: Integraciones reales (CRM, correo y canal del equipo)
 
