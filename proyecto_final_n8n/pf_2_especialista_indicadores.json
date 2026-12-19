@@ -1,0 +1,189 @@
+{
+  "name": "PF · 2 Especialista en Indicadores",
+  "nodes": [
+    {
+      "id": "346a2c9a-1693-42aa-b34d-a1eb546e1c16",
+      "name": "Entrada Indicadores",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "traceId",
+              "type": "string"
+            },
+            {
+              "name": "consulta",
+              "type": "string"
+            },
+            {
+              "name": "unidad",
+              "type": "string"
+            },
+            {
+              "name": "mes",
+              "type": "string"
+            },
+            {
+              "name": "indicador",
+              "type": "string"
+            },
+            {
+              "name": "modo_prueba",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9d53e3bb-f5f8-41a3-9604-4c493f7522a3",
+      "name": "Leer indicadores (Google Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_PLANILLA_PLAN"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.modo_prueba === 'caida_planilla' ? 'Pestana_inexistente' : 'Indicadores' }}"
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "9fd019a9-3240-497b-b454-ecf7ba6a1a9d",
+      "name": "Calcular y armar respuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const p = $('Entrada Indicadores').first().json;\nconst filas = $input.all().map(i => i.json).filter(f => f.Unidad);\nconst num = v => Number(String(v).replace(',', '.'));\nconst dec = x => x.toFixed(1).replace('.', ',');\nconst ent = x => String(Math.round(x)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim();\nconst meses = [...new Set(filas.map(f => String(f.Mes).slice(0, 7)))].sort();\nconst mes = /^\\d{4}-\\d{2}$/.test(p.mes || '') ? p.mes : meses[meses.length - 1];\nconst u = norm(p.unidad);\nconst sel = filas.filter(f => String(f.Mes).slice(0, 7) === mes && (!u || u === 'todas' || norm(f.Unidad) === u));\nconst ind = ['dotacion', 'movimientos', 'ausentismo'].includes(norm(p.indicador)) ? norm(p.indicador) : 'todos';\nif (!sel.length) {\n  return [{ json: { status: 'success', worker: 'indicadores', respuesta: 'No sé. No hay indicadores publicados para ' + (p.unidad && p.unidad !== 'Todas' ? p.unidad : 'las unidades') + ' en ' + mes + '. Meses disponibles: ' + meses.join(', ') + '.', evidencia: '[indicadores] Filas encontradas: 0. Meses disponibles en la planilla: ' + meses.join(', '), fuente: 'Planilla de indicadores de Personas · meses disponibles ' + meses.join(', '), herramientas: 'leer_indicadores', propuesta: null } }];\n}\nconst det = sel.map(f => { const real = num(f.Dotacion_Real), pres = num(f.Dotacion_Presupuestada), egr = num(f.Egresos_Voluntarios) + num(f.Egresos_Involuntarios); return { unidad: f.Unidad, mes, dotacion_real: real, dotacion_presupuestada: pres, diferencia_personas: real - pres, desviacion_pct: Math.round((real - pres) / pres * 1000) / 10, ingresos: num(f.Ingresos), egresos: egr, rotacion_mensual_pct: Math.round(egr / real * 1000) / 10, ausentismo_pct: num(f.Ausentismo_Pct) }; });\nconst lineas = det.map(d => { const x = []; if (ind === 'dotacion' || ind === 'todos') x.push('dotación ' + ent(d.dotacion_real) + ' contra ' + ent(d.dotacion_presupuestada) + ' presupuestada (' + (d.diferencia_personas === 0 ? 'sin diferencia' : ent(Math.abs(d.diferencia_personas)) + ' personas ' + (d.diferencia_personas > 0 ? 'de más' : 'de menos') + ', ' + (d.desviacion_pct > 0 ? '+' : '') + dec(d.desviacion_pct) + '%') + ')'); if (ind === 'movimientos' || ind === 'todos') x.push(ent(d.ingresos) + ' ingresos y ' + ent(d.egresos) + ' egresos (rotación mensual ' + dec(d.rotacion_mensual_pct) + '%)'); if (ind === 'ausentismo' || ind === 'todos') x.push('ausentismo ' + dec(d.ausentismo_pct) + '%'); return d.unidad + ': ' + x.join('; ') + '.'; });\nconst fuente = 'Fuente: planilla de indicadores de Personas, mes ' + mes + '.';\nreturn [{ json: { status: 'success', worker: 'indicadores', respuesta: 'Indicadores de ' + mes + ':\\n' + lineas.join('\\n') + '\\n' + fuente, evidencia: '[indicadores] Fórmulas: desviación = (real - presupuestada) / presupuestada x 100; rotación mensual = egresos totales / dotación real x 100. Filas: ' + JSON.stringify(det), fuente, herramientas: 'leer_indicadores', propuesta: null } }];"
+      }
+    },
+    {
+      "id": "7039e178-61a7-48e9-974e-63b09c6c9484",
+      "name": "Contrato de error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        500,
+        120
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "status",
+              "value": "error",
+              "type": "string"
+            },
+            {
+              "id": "e2",
+              "name": "worker",
+              "value": "indicadores",
+              "type": "string"
+            },
+            {
+              "id": "e3",
+              "name": "respuesta",
+              "value": "No pude consultar los indicadores en este momento. Una persona del equipo va a revisar tu consulta.",
+              "type": "string"
+            },
+            {
+              "id": "e4",
+              "name": "evidencia",
+              "value": "={{ JSON.stringify({ error: 'La planilla de indicadores no respondió tras 3 intentos: ' + String($json.error?.message || $json.error || 'sin detalle').slice(0, 200) }) }}",
+              "type": "string"
+            },
+            {
+              "id": "e5",
+              "name": "fuente",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "e6",
+              "name": "herramientas",
+              "value": "leer_indicadores",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Entrada Indicadores": {
+      "main": [
+        [
+          {
+            "node": "Leer indicadores (Google Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer indicadores (Google Sheets)": {
+      "main": [
+        [
+          {
+            "node": "Calcular y armar respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Contrato de error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 60,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true
+  }
+}

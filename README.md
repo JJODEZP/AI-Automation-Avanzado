@@ -4,6 +4,56 @@ Curso AI Automation Avanzado (Coderhouse) · Jose Ortiz de Zevallos
 
 Copiloto de Estrategia y Gestión de Personas para una empresa productora de alimentos (prototipo con datos ficticios). El mismo proyecto crece en cada pre-entrega.
 
+## Proyecto final: sistema agéntico publicado y auditado
+
+**Archivos:** carpeta [`proyecto_final_n8n`](proyecto_final_n8n), con siete workflows de n8n y marcadores en lugar de identificadores y credenciales. El informe (DMSA) se entregó en PDF en la plataforma del curso, igual que las pre-entregas 5 a 10.
+
+Un líder envía una frase: un avance, una duda o una consulta. El sistema confirma la recepción al instante, prepara la respuesta con su fuente y un Juez independiente la revisa. Solo entonces registra, actualiza el CRM y responde por correo. Los temas sensibles y las fallas pasan a una persona.
+
+![Lienzo del Manager con una ejecución real](img/pf_manager_lienzo.png)
+
+```
+[Webhook con clave] → 202 + folio → ¿duplicada? ── sí → termina (o retoma un despacho pendiente)
+   └─ no → [Memoria] → [Manager] → Especialista en Avances | Indicadores | Normas (manual indexado)
+        → [Juez de calidad] → [Umbrales]
+             ├─ APROBADO → [Despacho y registro] → Sheets · HubSpot · Airtable · Gmail · Slack si queda en rojo
+             ├─ CORREGIR → vuelve al Manager con la observación (máx. 3 intentos)
+             └─ ESCALAR  → una persona aprueba o rechaza en Slack (30 min)
+```
+
+| Archivo | Función |
+|---|---|
+| [`pf_0_manager.json`](proyecto_final_n8n/pf_0_manager.json) | Recibe, evita duplicados, delega, aplica los umbrales y deriva a una persona |
+| [`pf_1_especialista_avances.json`](proyecto_final_n8n/pf_1_especialista_avances.json) | Estado del plan y reportes de avance; calcula con código y propone, no escribe |
+| [`pf_2_especialista_indicadores.json`](proyecto_final_n8n/pf_2_especialista_indicadores.json) | Indicadores por unidad y mes, sin IA |
+| [`pf_3_especialista_normas.json`](proyecto_final_n8n/pf_3_especialista_normas.json) | Responde solo con el manual indexado, cita sección y páginas, o dice «No sé» |
+| [`pf_4_juez_de_calidad.json`](proyecto_final_n8n/pf_4_juez_de_calidad.json) | Puntúa la exactitud de 1 a 5 y mide el formato aparte, en JSON |
+| [`pf_5_despacho_y_registro.json`](proyecto_final_n8n/pf_5_despacho_y_registro.json) | Único workflow que escribe; si algo falla, retoma sin repetir |
+| [`pf_6_alertas_al_equipo.json`](proyecto_final_n8n/pf_6_alertas_al_equipo.json) | Avisa las fallas por Slack, con respaldo por correo |
+
+**Reglas de decisión, en orden:** 1) falla técnica → escalar y alertar; 2) pedido sensible o no entendido → escalar; 3) el Juez escala → escalar; 4) aprobado con 4 o 5 → despachar; 5) intento 1 o 2 → corregir; 6) intento 3 → escalar.
+
+**Resultados medidos (18-12-2026):**
+
+| Prueba | Resultado |
+|---|---|
+| 26 casos en modo de prueba, con 5 fallas provocadas | 26 con el resultado esperado: 21 respuestas enviadas (19 al primer intento) y 5 casos derivados a una persona |
+| Solicitudes simultáneas y reenvíos | Sin registros ni correos duplicados |
+| Costo de IA | USD 12,44 por cada 1.000 casos; el Juez es el 92% |
+| Producción: sin clave o con clave falsa | 403 |
+| Producción: una duda y un reporte | 202 en 1,9 y 0,2 s; despachados en 19 s con nota 5 |
+| Producción: reporte repetido y solicitud incompleta | Descartado como duplicado; 400 con el motivo |
+
+![Manager publicado, con ejecuciones de producción](img/pf_produccion.png)
+
+**Límites conocidos:** la muestra es chica y la armó el mismo autor; en producción aún no se prueban la aprobación por Slack ni las fallas; el Juez no es infalible; el prototipo carga 7 resultados clave, atiende un tema por mensaje y todavía no recibe correos ni notas de voz.
+
+**Para importarlos:** estas copias limpias no se han probado importándolas en una instancia nueva.
+1. Importar primero `pf_6`, luego `pf_5` y `pf_1` a `pf_4`, y al final `pf_0`.
+2. Reemplazar los marcadores `ID_WORKFLOW_…` por los IDs que asigne n8n, incluido el *Error Workflow* del Manager.
+3. Reemplazar `ID_PLANILLA_PLAN`, `ID_BASE_AIRTABLE`, `ID_TABLA_SOLICITUDES`, `ID_TABLA_BITACORA`, `ID_TABLA_MEMORIA`, `ID_INDICE_MANUAL`, `ID_CANAL_SLACK` y `CORREO_DE_PRUEBA`.
+4. Asignar las credenciales: OpenRouter, Airtable, Google Sheets, LlamaCloud (Header Auth), HubSpot, Slack, Gmail y una clave propia (Header Auth) para el webhook.
+
 ## Pre-entrega 4: Integraciones reales (CRM, correo y canal del equipo)
 
 **Archivo:** [`checkpoint4_jose_ortiz_de_zevallos.json`](checkpoint4_jose_ortiz_de_zevallos.json), workflow exportado desde n8n (Workflow > Export JSON), con marcadores en lugar de identificadores y credenciales. Se importó en un workflow nuevo de n8n sin errores: 56 nodos, con parámetros y conexiones iguales al original. Después de esa prueba solo cambió la credencial asignada a los tres nodos de Gmail. Parte del Manager de la pre-entrega 3 y le suma una entrada por correo y tres herramientas conectadas por OAuth2: HubSpot (CRM), Gmail (correo) y Slack (canal del equipo).

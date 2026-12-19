@@ -1,0 +1,1058 @@
+{
+  "name": "PF · 5 Despacho y registro",
+  "nodes": [
+    {
+      "id": "273879b9-d27a-4f24-a456-f3de4d2fb462",
+      "name": "Entrada Despacho",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "record_id",
+              "type": "string"
+            },
+            {
+              "name": "aprobado_por",
+              "type": "string"
+            },
+            {
+              "name": "historial",
+              "type": "string"
+            },
+            {
+              "name": "modo_prueba",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ddff99a8-3218-4cfe-8e18-a86c38cfe6b9",
+      "name": "Leer el caso (Airtable)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "get",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_BASE_AIRTABLE"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_TABLA_SOLICITUDES"
+        },
+        "id": "={{ $json.record_id }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "id": "5925748d-318f-4e99-86c8-db2a54084f58",
+      "name": "Definir qué pasos faltan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const j = $input.first().json, c = j.fields || j, e = $('Entrada Despacho').first().json;\nlet p = null; try { p = c.propuesta_json ? JSON.parse(c.propuesta_json) : null; } catch (x) { p = null; }\nconst registrar = !!(p && p.kr_id) && c.registro_ok !== 'OK';\nconst enviar = !['EN_CURSO', 'ENVIADO'].includes(c.envio || '');\nreturn [{ json: { record_id: e.record_id, traceId: c.traceId, session_id: c.session_id, correo_lider: c.correo_lider, consulta: c.consulta, respuesta: c.respuesta, intencion: c.intencion || '', exactitud: c.exactitud ?? null, recibido: c.recibido, propuesta: p, registrar, enviar, registro_previo: c.registro_ok || '', aprobado_por: e.aprobado_por || c.aprobado_por || 'Juez de calidad', historial: e.historial || '', modo_prueba: e.modo_prueba || '' } }];"
+      }
+    },
+    {
+      "id": "045861ff-74d5-470b-8421-f19ee4ce4200",
+      "name": "Preparar falla crítica",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        260
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const j = $input.first().json;\nconst msg = String(j.error?.message || j.error || j.message || 'sin detalle').slice(0, 300);\nlet comp = 'Airtable (registro de casos)', envio = 'PENDIENTE';\nif ($('Registrar avance (Google Sheets)').isExecuted && !$('Continuar con CRM y envío').isExecuted) comp = 'Google Sheets (registro de avances)';\nif ($('Enviar respuesta al líder (Gmail)').isExecuted) { comp = 'Gmail (envío de la respuesta)'; envio = /tim(e|ed) ?out|ETIMEDOUT|ECONNRESET|socket/i.test(msg) ? 'EN_CURSO' : 'PENDIENTE'; }\nreturn [{ json: { record_id: $('Entrada Despacho').first().json.record_id, traceId: $('Definir qué pasos faltan').isExecuted ? $('Definir qué pasos faltan').first().json.traceId : 'sin folio', componente: comp, detalle: msg, envio } }];"
+      }
+    },
+    {
+      "id": "d5f8ea18-865e-4c26-9f9b-e3969b7772a0",
+      "name": "¿Hay un avance por registrar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.registrar }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "dd3bfb84-0e88-4aa0-a72c-00bf99e5ed85",
+      "name": "Registrar avance (Google Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        880,
+        -240
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_PLANILLA_PLAN"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Checkins"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Session_ID": "={{ $json.session_id + ' | ' + $json.traceId }}",
+            "Fecha": "={{ $now.setZone('America/Santiago').toFormat('yyyy-MM-dd HH:mm') }}",
+            "Lider_Rol": "={{ $json.correo_lider }}",
+            "Unidad": "={{ $json.propuesta.unidad }}",
+            "KR_ID": "={{ $json.propuesta.kr_id }}",
+            "Valor_Reportado": "={{ $json.propuesta.valor_reportado }}",
+            "Fecha_Corte": "={{ $json.propuesta.fecha_corte }}",
+            "Avance_Pct": "={{ $json.propuesta.avance_pct }}",
+            "Semaforo": "={{ $json.propuesta.semaforo }}",
+            "Comentario": "={{ ($json.propuesta.comentario ? $json.propuesta.comentario + ' · ' : '') + 'Aprobado por ' + $json.aprobado_por }}",
+            "Requiere_Escalamiento": "={{ $json.propuesta.requiere_escalamiento }}"
+          },
+          "matchingColumns": [
+            "Session_ID"
+          ],
+          "schema": [
+            {
+              "id": "Session_ID",
+              "displayName": "Session_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "9bc7590f-acd2-41b2-b284-5465bb79ac05",
+      "name": "Continuar con CRM y envío",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: $('Definir qué pasos faltan').first().json }];"
+      }
+    },
+    {
+      "id": "35b7d148-1fa6-4eea-8033-25077b931edc",
+      "name": "Marcar registro hecho (Airtable)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        -300
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_BASE_AIRTABLE"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_TABLA_SOLICITUDES"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Definir qué pasos faltan').first().json.record_id }}",
+            "registro_ok": "OK"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "id": "f3d127b3-a9c0-442a-8652-43b6788d02e5",
+      "name": "¿Quedó en rojo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        -300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Definir qué pasos faltan').first().json.propuesta.semaforo }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "ROJO"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "7d2c6f51-06b6-41ba-9587-3dd42409cf36",
+      "name": "Avisar resultado en rojo (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1540,
+        -380
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_CANAL_SLACK",
+          "cachedResultName": "general-copiloto-personas"
+        },
+        "messageType": "text",
+        "text": "=*[Copiloto] Resultado clave en ROJO* · folio {{ $('Definir qué pasos faltan').first().json.traceId }}\n{{ $('Definir qué pasos faltan').first().json.propuesta.resultado_clave }} · {{ $('Definir qué pasos faltan').first().json.propuesta.unidad }}\nValor informado: {{ $('Definir qué pasos faltan').first().json.propuesta.valor_reportado }} · avance {{ $('Definir qué pasos faltan').first().json.propuesta.avance_pct }}%\nEl manual pide una reunión con la unidad dentro de 2 días hábiles.",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "id": "ed5ec6ab-9705-4a1a-bc42-79d769e66401",
+      "name": "Actualizar ficha del líder (HubSpot)",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        -80
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "contact",
+        "operation": "upsert",
+        "email": "={{ $json.modo_prueba === 'caida_crm' ? 'correo-invalido' : $json.correo_lider }}",
+        "additionalFields": {
+          "message": "={{ 'Origen: Copiloto · folio ' + $json.traceId + ' · ' + $now.setZone('America/Santiago').toFormat('yyyy-MM-dd HH:mm') + ' · ' + $json.intencion + ($json.propuesta ? ' · ' + $json.propuesta.kr_id + ' = ' + $json.propuesta.valor_reportado + ' (' + $json.propuesta.semaforo + ')' : '') + ' · exactitud ' + $json.exactitud + '/5 · aprobado por ' + $json.aprobado_por }}"
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "hubspotOAuth2Api": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "HubSpot account"
+        }
+      }
+    },
+    {
+      "id": "e955bcc0-155d-4b57-859b-bb4d97873049",
+      "name": "Actualizar memoria del líder (Airtable)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        -80
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "upsert",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_BASE_AIRTABLE"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_TABLA_MEMORIA"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Session_ID": "={{ $('Definir qué pasos faltan').first().json.session_id }}",
+            "Fecha de actualización": "={{ $now.toISO() }}",
+            "Estado del caso": "={{ $('Definir qué pasos faltan').first().json.propuesta ? 'Check-in registrado' : 'Consulta OKR respondida' }}",
+            "Historial reciente": "={{ (() => { const d = $('Definir qué pasos faltan').first().json; if (d.historial.includes(d.traceId)) return d.historial; return (d.historial + '\\n[' + d.traceId + '] Líder: ' + d.consulta + '\\nCopiloto: ' + d.respuesta).slice(-1500).trim(); })() }}"
+          },
+          "matchingColumns": [
+            "Session_ID"
+          ],
+          "schema": []
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "id": "b62730ae-9e62-44a6-9fef-aae23a06ccfd",
+      "name": "Alertar falla del CRM",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        80
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WORKFLOW_6_ALERTAS",
+          "cachedResultName": "PF · 6 Alertas al equipo"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "traceId": "={{ $('Definir qué pasos faltan').first().json.traceId }}",
+            "componente": "HubSpot (CRM)",
+            "detalle": "={{ String($json.error?.message || $json.error || 'sin detalle') }}",
+            "accion": "La respuesta sale igual; falta actualizar la ficha del líder."
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "traceId",
+              "displayName": "traceId",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "componente",
+              "displayName": "componente",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "detalle",
+              "displayName": "detalle",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "accion",
+              "displayName": "accion",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ab5f84a4-99c3-4870-a44b-fece3e55557e",
+      "name": "¿Falta enviar la respuesta?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Definir qué pasos faltan').first().json.enviar }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "c46a3495-b160-45ca-a2f6-4e9a6aec5687",
+      "name": "Reservar el envío (Airtable)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2860,
+        -180
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_BASE_AIRTABLE"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_TABLA_SOLICITUDES"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Definir qué pasos faltan').first().json.record_id }}",
+            "envio": "EN_CURSO",
+            "registro_ok": "={{ $('Definir qué pasos faltan').first().json.propuesta ? 'OK' : 'NO_APLICA' }}",
+            "crm_ok": "={{ $('Alertar falla del CRM').isExecuted ? 'ERROR' : 'OK' }}",
+            "memoria_ok": "={{ $('Actualizar memoria del líder (Airtable)').first().json.error ? 'ERROR' : 'OK' }}",
+            "aprobado_por": "={{ $('Definir qué pasos faltan').first().json.aprobado_por }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "id": "b5d812fa-e838-4266-8e9e-3089d7654ca9",
+      "name": "Cerrar el caso (Airtable)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        3300,
+        -80
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_BASE_AIRTABLE"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_TABLA_SOLICITUDES"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Definir qué pasos faltan').first().json.record_id }}",
+            "estado": "DESPACHADA",
+            "envio": "ENVIADO",
+            "cerrado": "={{ $now.toISO() }}",
+            "latencia_s": "={{ Math.round(($now.toMillis() - DateTime.fromISO($('Definir qué pasos faltan').first().json.recibido).toMillis()) / 100) / 10 }}",
+            "error": ""
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "id": "d15431d4-57dc-4db8-9956-9f18ac925987",
+      "name": "Enviar respuesta al líder (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3080,
+        -180
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Definir qué pasos faltan').first().json.modo_prueba === 'caida_correo' ? 'correo-invalido' : 'CORREO_DE_PRUEBA' }}",
+        "subject": "=Copiloto de Personas · respuesta a tu mensaje · folio {{ $('Definir qué pasos faltan').first().json.traceId }}",
+        "emailType": "text",
+        "message": "=Hola:\n\n{{ $('Definir qué pasos faltan').first().json.respuesta }}\n\n---\nTu mensaje: {{ $('Definir qué pasos faltan').first().json.consulta }}\nFolio {{ $('Definir qué pasos faltan').first().json.traceId }} · Revisado por: {{ $('Definir qué pasos faltan').first().json.aprobado_por }} · exactitud {{ $('Definir qué pasos faltan').first().json.exactitud }}/5\nPrototipo con datos ficticios. Destinatario simulado: {{ $('Definir qué pasos faltan').first().json.correo_lider }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "id": "d5fe0759-d00f-4f39-aad0-c2a4aea60450",
+      "name": "Salida: despachado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3520,
+        -80
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "status",
+              "value": "success",
+              "type": "string"
+            },
+            {
+              "id": "f2",
+              "name": "traceId",
+              "value": "={{ $('Definir qué pasos faltan').first().json.traceId }}",
+              "type": "string"
+            },
+            {
+              "id": "f3",
+              "name": "correo_enviado_ahora",
+              "value": "={{ $('Enviar respuesta al líder (Gmail)').isExecuted }}",
+              "type": "boolean"
+            },
+            {
+              "id": "f4",
+              "name": "avance_registrado_ahora",
+              "value": "={{ $('Registrar avance (Google Sheets)').isExecuted }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "771e3dd3-2568-4239-b2aa-697f7f792858",
+      "name": "Dejar el caso en error (Airtable)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        3300,
+        260
+      ],
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_BASE_AIRTABLE"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_TABLA_SOLICITUDES"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.record_id }}",
+            "estado": "ERROR_DESPACHO",
+            "envio": "={{ $json.envio }}",
+            "error": "={{ $json.componente + ': ' + $json.detalle }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ASIGNA_TU_CREDENCIAL",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "id": "d267df99-3abd-469d-a424-fc02f440c4ca",
+      "name": "Alertar falla crítica",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3520,
+        260
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_WORKFLOW_6_ALERTAS",
+          "cachedResultName": "PF · 6 Alertas al equipo"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "traceId": "={{ $('Preparar falla crítica').first().json.traceId }}",
+            "componente": "={{ $('Preparar falla crítica').first().json.componente }}",
+            "detalle": "={{ $('Preparar falla crítica').first().json.detalle }}",
+            "accion": "={{ $('Preparar falla crítica').first().json.envio === 'EN_CURSO' ? 'No se sabe si el correo salió: revisar la bandeja de enviados. El sistema no lo reenvía solo.' : 'El caso quedó pendiente. Al reenviar la misma solicitud se retoma donde quedó, sin duplicar.' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "traceId",
+              "displayName": "traceId",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "componente",
+              "displayName": "componente",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "detalle",
+              "displayName": "detalle",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "accion",
+              "displayName": "accion",
+              "type": "string",
+              "display": true,
+              "required": false,
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Entrada Despacho": {
+      "main": [
+        [
+          {
+            "node": "Leer el caso (Airtable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer el caso (Airtable)": {
+      "main": [
+        [
+          {
+            "node": "Definir qué pasos faltan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar falla crítica",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Definir qué pasos faltan": {
+      "main": [
+        [
+          {
+            "node": "¿Hay un avance por registrar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar falla crítica": {
+      "main": [
+        [
+          {
+            "node": "Dejar el caso en error (Airtable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay un avance por registrar?": {
+      "main": [
+        [
+          {
+            "node": "Registrar avance (Google Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Continuar con CRM y envío",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar avance (Google Sheets)": {
+      "main": [
+        [
+          {
+            "node": "Marcar registro hecho (Airtable)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar falla crítica",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continuar con CRM y envío": {
+      "main": [
+        [
+          {
+            "node": "Actualizar ficha del líder (HubSpot)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar registro hecho (Airtable)": {
+      "main": [
+        [
+          {
+            "node": "¿Quedó en rojo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Quedó en rojo?": {
+      "main": [
+        [
+          {
+            "node": "Avisar resultado en rojo (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Continuar con CRM y envío",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar resultado en rojo (Slack)": {
+      "main": [
+        [
+          {
+            "node": "Continuar con CRM y envío",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar ficha del líder (HubSpot)": {
+      "main": [
+        [
+          {
+            "node": "Actualizar memoria del líder (Airtable)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alertar falla del CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar memoria del líder (Airtable)": {
+      "main": [
+        [
+          {
+            "node": "¿Falta enviar la respuesta?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertar falla del CRM": {
+      "main": [
+        [
+          {
+            "node": "Actualizar memoria del líder (Airtable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Falta enviar la respuesta?": {
+      "main": [
+        [
+          {
+            "node": "Reservar el envío (Airtable)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cerrar el caso (Airtable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar el envío (Airtable)": {
+      "main": [
+        [
+          {
+            "node": "Enviar respuesta al líder (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar falla crítica",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cerrar el caso (Airtable)": {
+      "main": [
+        [
+          {
+            "node": "Salida: despachado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar respuesta al líder (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Cerrar el caso (Airtable)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar falla crítica",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dejar el caso en error (Airtable)": {
+      "main": [
+        [
+          {
+            "node": "Alertar falla crítica",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 180,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true
+  }
+}
